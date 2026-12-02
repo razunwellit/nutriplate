@@ -77,6 +77,7 @@ async function loadConditions() {
     b.addEventListener('click', () => {
       selected.has(c.id) ? selected.delete(c.id) : selected.add(c.id);
       b.setAttribute('aria-pressed', String(selected.has(c.id)));
+      renderToday();
     });
     $('#chips').append(b);
   }
@@ -149,6 +150,135 @@ async function initSettings() {
   });
 }
 
+// --- Today's plate (daily log, this browser only) --------------------------
+// Meals added during the day live in localStorage and never reach the server.
+const DAY_KEY = 'nutriplate:day';
+let targetsGuide = { items: [], adjustments: {} };
+let addedMealId = null;
+let currentFoods = '';
+
+const dayStamp = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// A new day starts an empty log automatically.
+function readDay() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DAY_KEY));
+    if (raw?.date === dayStamp() && Array.isArray(raw.meals)) return raw;
+  } catch {}
+  return { date: dayStamp(), meals: [] };
+}
+const writeDay = (day) => { try { localStorage.setItem(DAY_KEY, JSON.stringify(day)); } catch {} };
+
+// Non-fatal: if the targets endpoint is unavailable the log still works,
+// it just has no bars to draw.
+async function loadTargets() {
+  try {
+    const d = await api('/api/targets');
+    if (Array.isArray(d.items)) targetsGuide = { items: d.items, adjustments: d.adjustments || {} };
+  } catch {}
+}
+
+// Ceilings take the strictest value across selected conditions; minimums take
+// the highest goal. With nothing selected the generic targets apply.
+function activeTargets() {
+  const out = targetsGuide.items.map((t) => ({ ...t }));
+  for (const id of selected) {
+    const adj = targetsGuide.adjustments[id] || {};
+    for (const t of out) {
+      const v = Number(adj[t.key]);
+      if (!Number.isFinite(v)) continue;
+      t.target = t.kind === 'min' ? Math.max(t.target, v) : Math.min(t.target, v);
+    }
+  }
+  return out;
+}
+
+function renderToday() {
+  const host = $('#today');
+  if (!host) return;
+  const day = readDay();
+  host.textContent = '';
+
+  const head = el('div', 'today-head');
+  head.append(el('h2', null, "Today's plate"), el('span', 'today-count', day.meals.length === 1 ? '1 meal' : `${day.meals.length} meals`));
+  if (day.meals.length) {
+    const clear = el('button', 'ghost', 'Clear');
+    clear.type = 'button';
+    clear.addEventListener('click', () => {
+      writeDay({ date: dayStamp(), meals: [] });
+      addedMealId = null;
+      renderToday();
+      updateAddButton();
+    });
+    head.append(clear);
+  }
+  host.append(head);
+
+  if (!day.meals.length) {
+    host.append(el('p', 'hint', 'Analyze a meal, then press “Add to today” to track it against your daily targets. Kept in this browser only.'));
+    return;
+  }
+
+  const sums = {};
+  for (const m of day.meals) for (const [k, v] of Object.entries(m.totals || {})) sums[k] = (sums[k] || 0) + (Number(v) || 0);
+
+  const bars = el('div', 'bars');
+  for (const t of activeTargets()) {
+    const used = Math.round(sums[t.key] || 0);
+    const pct = t.target ? (used / t.target) * 100 : 0;
+    const over = t.kind === 'max' && used > t.target;
+    const under = t.kind === 'min' && used < t.target;
+    const row = el('div', 'bar-row' + (over ? ' over' : under ? ' under' : ''));
+    const label = el('div', 'bar-label');
+    label.append(el('b', null, t.label), el('span', null, `${used} / ${t.target} ${t.unit}`));
+    const track = el('div', 'bar-track');
+    const fill = el('i');
+    fill.style.width = Math.min(100, Math.max(2, pct)) + '%';
+    track.append(fill);
+    row.append(label, track);
+    bars.append(row);
+  }
+  host.append(bars);
+
+  const meals = el('div', 'today-meals');
+  for (const m of day.meals) {
+    const line = el('div', 'today-meal');
+    line.append(el('span', 'today-meal-text', m.foods), el('span', 'today-meal-kcal', `${round(m.totals?.calories)} kcal`));
+    meals.append(line);
+  }
+  host.append(meals);
+}
+
+// Record the current analysis in today's log (id is remembered so the button
+// never adds the same plate twice).
+function addMeal(result) {
+  if (addedMealId) return;
+  const day = readDay();
+  addedMealId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  day.meals.push({
+    id: addedMealId,
+    at: new Date().toISOString(),
+    foods: (currentFoods || 'Meal').slice(0, 120),
+    score: result.score,
+    totals: result.totals || {},
+  });
+  if (day.meals.length > 30) day.meals.splice(0, day.meals.length - 30);
+  writeDay(day);
+  renderToday();
+}
+
+function updateAddButton() {
+  const btn = document.querySelector('.add-day');
+  if (!btn) return;
+  const done = Boolean(addedMealId);
+  btn.textContent = done ? '✓ Added to today' : 'Add to today';
+  btn.classList.toggle('done', done);
+  btn.setAttribute('aria-pressed', String(done));
+}
+
 // --- Results ---------------------------------------------------------------
 const COLORS = { carbs: '#e0a030', protein: '#1f7a6d', fat: '#d5644a' };
 
@@ -215,6 +345,10 @@ function render(d) {
     const s = el('span'); s.append(i, name); lg.append(s);
   }
   right.append(sc, el('p', null, d.verdict), lg);
+  const addBtn = el('button', 'add-day', 'Add to today');
+  addBtn.type = 'button';
+  addBtn.addEventListener('click', () => { addMeal(d); updateAddButton(); });
+  right.append(addBtn);
   s1.append(macroRing(t), right);
 
   const s2 = el('div', 'card');
@@ -254,6 +388,8 @@ $('#form').addEventListener('submit', async (e) => {
   if (!foods) { showMessage('Enter at least one food to analyze.'); return; }
   const btn = $('#go');
   btn.disabled = true; btn.textContent = 'Analyzing…'; btn.classList.add('is-loading');
+  addedMealId = null;
+  currentFoods = foods;
   showLoading();
   persist();
   const s = liveSettings();
@@ -276,4 +412,6 @@ $('#form').addEventListener('submit', async (e) => {
   }
 });
 
-Promise.all([loadConditions(), initSettings()]).catch((err) => showMessage(err.message));
+Promise.all([loadConditions(), initSettings(), loadTargets()])
+  .then(renderToday)
+  .catch((err) => showMessage(err.message));

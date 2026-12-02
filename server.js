@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import { AI, LIMITS, CONDITIONS, NUTRIENTS } from './config.js';
+import { AI, LIMITS, CONDITIONS, NUTRIENTS, DAILY_TARGETS, DAILY_ADJUSTMENTS } from './config.js';
 import { analyzeMeal, clientProviders, configRequiresKey, describeProvider, resolveRequestConfig } from './providers.js';
 
 // The site runs even with nothing in .env: visitors can pick a provider, model
@@ -61,6 +61,12 @@ app.get('/api/conditions', (_req, res) => {
 // What the page needs to render its API settings. Never includes a key.
 app.get('/api/config', (_req, res) => {
   res.json({ providers: clientProviders(), defaultProvider: AI.provider, defaultModel: AI.model });
+});
+
+// Daily targets for the "Today's plate" tracker. The page merges these with the
+// adjustments for whichever conditions it has selected, in the browser.
+app.get('/api/targets', (_req, res) => {
+  res.json({ items: DAILY_TARGETS, adjustments: DAILY_ADJUSTMENTS });
 });
 
 const limiter = rateLimit({

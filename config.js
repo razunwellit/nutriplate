@@ -132,6 +132,37 @@ export const CONDITIONS = {
   },
 };
 
+// Daily targets behind the page's "Today's plate" tracker. These are general
+// reference intakes for an average adult, not personal prescriptions.
+//   kind 'max' -> a ceiling (less is better)
+//   kind 'min' -> a goal to reach (more is better)
+export const DAILY_TARGETS = [
+  { key: 'calories', label: 'Calories', unit: 'kcal', target: 2000, kind: 'max' },
+  { key: 'protein_g', label: 'Protein', unit: 'g', target: 50, kind: 'min' },
+  { key: 'fiber_g', label: 'Fiber', unit: 'g', target: 28, kind: 'min' },
+  { key: 'sugar_g', label: 'Sugar', unit: 'g', target: 50, kind: 'max' },
+  { key: 'sat_fat_g', label: 'Saturated fat', unit: 'g', target: 22, kind: 'max' },
+  { key: 'sodium_mg', label: 'Sodium', unit: 'mg', target: 2300, kind: 'max' },
+];
+
+// Per-condition overrides applied to the targets above when a visitor selects
+// that condition. Ceilings take the strictest value across selected conditions;
+// minimums take the highest goal.
+export const DAILY_ADJUSTMENTS = {
+  diabetes: { sugar_g: 25, fiber_g: 30 },
+  cholesterol: { sat_fat_g: 16 },
+  fattyliver: { sugar_g: 25 },
+  hypertension: { sodium_mg: 1500 },
+  weightloss: { calories: 1600, protein_g: 60 },
+  kidney: { sodium_mg: 1500 },
+  heart: { sodium_mg: 1500, sat_fat_g: 16 },
+  gout: { sugar_g: 30 },
+  pcos: { sugar_g: 25, fiber_g: 30 },
+  anemia: { protein_g: 60 },
+  osteoporosis: { protein_g: 60 },
+  pregnancy: { calories: 2200, protein_g: 60, fiber_g: 30 },
+};
+
 export const SYSTEM_PROMPT = `You are a careful nutrition analysis assistant for a meal-planning website.
 
 Task: estimate the nutrients of the meal the user lists, judge how suitable the whole plate is for their selected health conditions, and give specific portion advice.
