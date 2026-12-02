@@ -17,8 +17,24 @@ The Node/Express backend asks an LLM provider for a structured analysis. **No AP
 - **Condition-aware advice** — every food is tagged `ok` / `reduce` / `avoid` for the selected conditions, with a concrete suggested portion and a one-line reason.
 - **Server-computed totals** — the model reports per-food numbers; the server sums them, so the totals always add up.
 - **Plate score & macro ring** — a 0–100 fit score plus a calories-from-carbs/protein/fat breakdown.
+- **Today's plate tracker** — add each analyzed meal to a running day log and watch calories, protein, fiber, sugar, saturated fat and sodium against daily targets. The targets tighten or rise to match whichever conditions you have selected. Stored in your browser only; a new day starts empty.
 - **Bring your own key** — visitors pick a provider, model and key in the page's API settings (stored only in their browser).
 - **Any provider** — Anthropic-native and OpenAI-compatible wires; OpenRouter, OpenAI, Ollama and any custom endpoint.
+
+## Today's plate
+
+Below the form, **Today's plate** keeps a running log of the meals you press **Add to today** on. Each row compares the day's total with a reference target:
+
+| Target | Default | Tightens to |
+|---|---|---|
+| Calories | 2,000 kcal (ceiling) | 1,600 (weight loss), 2,200 (pregnancy) |
+| Protein | 50 g (goal) | 60 g (weight loss, anemia, osteoporosis, pregnancy) |
+| Fiber | 28 g (goal) | 30 g (diabetes, PCOS, pregnancy) |
+| Sugar | 50 g (ceiling) | 25 g (diabetes, PCOS, fatty liver), 30 g (gout) |
+| Saturated fat | 22 g (ceiling) | 16 g (high cholesterol, heart disease) |
+| Sodium | 2,300 mg (ceiling) | 1,500 mg (high blood pressure, heart disease, kidney disease) |
+
+Ceilings take the strictest value across the selected conditions, goals take the highest. Bars turn red once a ceiling is passed and amber while a goal is still short. The log, like API settings, lives in that browser's `localStorage` (key `nutriplate:day`) and resets on a new date — nothing is sent to or stored on the server. The targets come from `DAILY_TARGETS` and `DAILY_ADJUSTMENTS` in `config.js` via `GET /api/targets`; they are general reference intakes, **not personalised prescriptions**.
 
 ## Health conditions
 
@@ -55,9 +71,9 @@ browser ──POST /api/analyze──▶ Express ──▶ provider (Anthropic o
    └──────── structured JSON ◀──────────────┘
 ```
 
-- `server.js` — HTTP server, request validation, rate limiting, a 1-hour in-memory cache, and server-computed totals.
+- `server.js` — HTTP server, request validation, rate limiting, a 1-hour in-memory cache, server-computed totals, and the daily-target reference endpoint.
 - `providers.js` — the provider layer. It translates one neutral tool schema into each provider's wire, then parses the reply back into the same shape.
-- `config.js` — provider presets, the condition guidance, the system prompt, and limits.
+- `config.js` — provider presets, the condition guidance, the daily targets, the system prompt, and limits.
 - `public/` — the static front end (no build step, no framework, no dependencies).
 
 The model is asked for structured JSON via a **forced tool/function call**. Not every endpoint honors that, so the reply is also parsed as JSON from the message body as a fallback — including handling of code fences, stray braces, and gateway error bodies.
